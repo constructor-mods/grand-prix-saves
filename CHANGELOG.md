@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7
+- Fixed the cause of the 0.1.6 crash: backing out of a new Grand Prix could empty your newest save, and the saves screen
+  then showed blank cards.
+
 ## 0.1.6
 - Fixed a crash when opening your saves after leaving a new Grand Prix, when the game had not loaded the save again.
 - A save the game can't load is now passed over, and the next one is used. Before, a new Grand Prix could end up in it.

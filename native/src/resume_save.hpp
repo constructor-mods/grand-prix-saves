@@ -20,8 +20,9 @@ constexpr uintptr_t kMenuVtable = 0x572cda0;     // the play menu (Grand Prix, T
 constexpr int kMenuCommandSlot = 10;
 constexpr uintptr_t kMenuCommandFunction = 0x1a79540;
 constexpr uint32_t kMenuBack = 0x493fe92b;        // "back_pressed": leaving the menu
-constexpr uint32_t kPlayCardsShown = 0x1b4084ea;  // the Play cards (Grand Prix, Time Trial) are shown
-constexpr uint32_t kYearPicked = 0xa2f65c38;      // a year picked: the game then opens the saves or a new Grand Prix
+// "entrant_goto_select": back from the years to the Play cards. The game empties the Grand Prix in use here.
+constexpr uint32_t kToPlayCards = 0xfcfc3b38;
+constexpr uint32_t kGrandPrixPicked = 0xa2f65c38; // "solo_gp": Grand Prix picked, the game then opens the saves or the years
 constexpr uint32_t kOpenNew = 0x85c5993c;         // "grand_prix_new": the game's answer when no save holds a Grand Prix
 constexpr uint32_t kOpenSaves = 0xc90050e3;       // "grand_prix_resume": open the saves screen
 constexpr uintptr_t kMenuModes = 0x2f0;          // in the menu: the game's modes
@@ -34,8 +35,8 @@ using SelectSave = int (*)(void *list, uint64_t save_id, bool force, uint32_t un
 
 inline MenuCommand g_original_menu_command = nullptr;
 
-// True while the game handles a picked year (it decides there between the saves screen and a new Grand Prix).
-inline bool g_in_year_pick = false;
+// True while the game handles Grand Prix being picked (it decides there between the saves screen and a new Grand Prix).
+inline bool g_in_grand_prix_pick = false;
 
 // A command name the game reads like its own: the name's hash first.
 struct CommandName {
@@ -123,34 +124,35 @@ inline uint64_t menu_command(void *menu, void *command_data, void *data, void *m
     if (name_at) {
         swofty::mem::read(name_at, name);
     }
-    // Back out of the menu, or back on the Play cards: a new Grand Prix being set up is left.
-    if ((name == kMenuBack || name == kPlayCardsShown) && g_setting_up_new) {
+    // Back on the Play cards, or Grand Prix picked again: a new Grand Prix being set up is left. Not on a plain Back: it
+    // can come first, and the game then empties the Grand Prix in use, which has to be the new one, not a real save.
+    if ((name == kToPlayCards || name == kGrandPrixPicked) && g_setting_up_new) {
         g_setting_up_new = false;
         swofty::log("[grand-prix-saves] play menu: the new Grand Prix setup was left");
     }
     // With no Grand Prix saves the game skips the saves screen and starts a new Grand Prix. The saves screen is opened
     // instead, so it shows the Create New card like it does with saves.
-    if (g_in_year_pick && name == kOpenNew && no_grand_prix_saves()) {
+    if (g_in_grand_prix_pick && name == kOpenNew && no_grand_prix_saves()) {
         swofty::log("[grand-prix-saves] play menu: no saves, the saves screen opened instead of a new Grand Prix");
         CommandName saves_screen;
         saves_screen.hash = kOpenSaves;
         void *saves_name = &saves_screen;
         return g_original_menu_command(menu, &saves_name, data, more);
     }
-    // Only right before the game decides between the saves and a new Grand Prix (a year picked), or when the menu is
-    // left, and never while a new Grand Prix is being set up (its save is the empty one in use on purpose).
-    if (!g_setting_up_new && (name == kYearPicked || name == kMenuBack)) {
+    // Only right before the game decides between the saves and a new Grand Prix, or when the menu is left, and never
+    // while a new Grand Prix is being set up (its save is the empty one in use on purpose).
+    if (!g_setting_up_new && (name == kGrandPrixPicked || name == kMenuBack)) {
         use_a_real_save(menu);
         for (const auto &[list, entity] : g_known_lists) {
             use_a_real_save_in(list, entity, "play menu");
         }
     }
-    if (name != kYearPicked || g_setting_up_new) {
+    if (name != kGrandPrixPicked) {
         return g_original_menu_command(menu, command_data, data, more);
     }
-    g_in_year_pick = true;
+    g_in_grand_prix_pick = true;
     uint64_t result = g_original_menu_command(menu, command_data, data, more);
-    g_in_year_pick = false;
+    g_in_grand_prix_pick = false;
     return result;
 }
 

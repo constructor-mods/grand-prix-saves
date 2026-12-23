@@ -71,7 +71,7 @@ inline uintptr_t find_save_list(uintptr_t entity)
     return 0;
 }
 
-// A new Grand Prix is being set up: from "Create New" until the play menu is left (Back) or its Play cards show again.
+// A new Grand Prix is being set up: from "Create New" until the Play cards are back or Grand Prix is picked again.
 inline bool g_setting_up_new = false;
 
 // A save list and the mode entity it belongs to.
