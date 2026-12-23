@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6
+- Fixed a crash when opening your saves after leaving a new Grand Prix, when the game had not loaded the save again.
+- A save the game can't load is now passed over, and the next one is used. Before, a new Grand Prix could end up in it.
+
 ## 0.1.5
 - Works with the F1 25 game update of 16 November 2026 (before, the saves cards were gone and the stock screen was back).
 

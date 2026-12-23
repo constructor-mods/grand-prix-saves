@@ -48,7 +48,7 @@ struct CommandName {
 inline bool no_grand_prix_saves()
 {
     bool found = false;
-    for (uintptr_t list : g_known_lists) {
+    for (const auto &[list, entity] : g_known_lists) {
         if (!is_save_list(list)) {
             continue;
         }
@@ -61,7 +61,8 @@ inline bool no_grand_prix_saves()
 }
 
 // In one save list: when the save in use holds no Grand Prix, the newest one that does is put in use.
-inline void use_a_real_save_in(uintptr_t list, const char *where)
+// A save whose game is not in memory is passed over: the game says it is in use, but loads nothing.
+inline void use_a_real_save_in(uintptr_t list, uintptr_t entity, const char *where)
 {
     auto select_save = reinterpret_cast<SelectSave>(swofty::api->resolve("Game_SaveSlotManager_SelectSlot"));
     uintptr_t current = 0;
@@ -70,11 +71,21 @@ inline void use_a_real_save_in(uintptr_t list, const char *where)
     if (!select_save || !listed || holds_grand_prix(current) || saves.empty()) {
         return;
     }
-    uint64_t id = 0;
-    swofty::mem::read(saves.front() + kSlotId, id);
-    int result = select_save(reinterpret_cast<void *>(list), id, false, 0);
-    swofty::log("[grand-prix-saves] %s: the save in use was empty, save %llu put back in use (result %d)", where,
-                static_cast<unsigned long long>(id), result);
+    for (uintptr_t save : saves) {
+        uint64_t id = 0;
+        swofty::mem::read(save + kSlotId, id);
+        if (!in_memory(save)) {
+            swofty::log("[grand-prix-saves] %s: save %llu is not in memory, passed over", where,
+                        static_cast<unsigned long long>(id));
+            continue;
+        }
+        int result = select_save(reinterpret_cast<void *>(list), id, false, 0);
+        swofty::log("[grand-prix-saves] %s: the save in use was empty, save %llu put back in use (result %d, %s)", where,
+                    static_cast<unsigned long long>(id), result, grand_prix_loaded(entity) ? "loaded" : "not loaded");
+        if (result == 0) {
+            return;
+        }
+    }
 }
 
 // The Grand Prix save lists, found through the game's modes.
@@ -85,9 +96,10 @@ inline void use_a_real_save_from(uintptr_t modes, const char *where)
     }
     auto find_mode = reinterpret_cast<FindMode>(swofty::api->module_base() + kFindMode);
     for (const char *name : kGrandPrixModes) {
-        uintptr_t list = find_save_list(find_mode(reinterpret_cast<void *>(modes), name));
-        remember_list(list);
-        use_a_real_save_in(list, where);
+        uintptr_t entity = find_mode(reinterpret_cast<void *>(modes), name);
+        uintptr_t list = find_save_list(entity);
+        remember_list(list, entity);
+        use_a_real_save_in(list, entity, where);
     }
 }
 
@@ -129,8 +141,8 @@ inline uint64_t menu_command(void *menu, void *command_data, void *data, void *m
     // left, and never while a new Grand Prix is being set up (its save is the empty one in use on purpose).
     if (!g_setting_up_new && (name == kYearPicked || name == kMenuBack)) {
         use_a_real_save(menu);
-        for (uintptr_t list : g_known_lists) {
-            use_a_real_save_in(list, "play menu");
+        for (const auto &[list, entity] : g_known_lists) {
+            use_a_real_save_in(list, entity, "play menu");
         }
     }
     if (name != kYearPicked || g_setting_up_new) {

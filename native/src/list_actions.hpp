@@ -58,7 +58,7 @@ inline void put_on_save_card(void *screen, uintptr_t save)
     swofty::mem::read(save + kSlotId, id);
     *reinterpret_cast<uint64_t *>(card + kCardSlotId) = id;
     data.set_has_save(card, 1);
-    g_original_fill(screen, reinterpret_cast<void *>(save), uint64_t(kSaveCard));
+    fill_if_loaded(screen, reinterpret_cast<void *>(save), uint64_t(kSaveCard));
     uint8_t track = 0;
     swofty::mem::read(save + kSlotTrack, track);
     auto set_card_track = reinterpret_cast<SetCardTrack>(swofty::api->module_base() + kSetCardTrack);
@@ -110,7 +110,7 @@ inline bool rebuild_if_a_save_is_gone(void *screen)
     for (const Row &row : g_rows) {
         if (row.save && !still_listed(screen, row.save)) {
             g_delete_pressed = true;
-            build_save_list(screen, grand_prix_saves(save_list_of_screen(screen)), 0, g_original_fill);
+            build_save_list(screen, grand_prix_saves(save_list_of_screen(screen)), 0, fill_if_loaded);
             return true;
         }
     }
@@ -134,6 +134,20 @@ inline uint64_t delete_save(void *screen, void *more_1, void *more_2, void *more
         swofty::log("[grand-prix-saves] save deleted: list built again");
     }
     return result;
+}
+
+inline uintptr_t save_in_use(void *screen)
+{
+    uintptr_t current = 0;
+    swofty::mem::read(save_list_of_screen(screen) + kCurrentSlot, current);
+    return current;
+}
+
+// True when the save in use holds a Grand Prix the game has not loaded.
+inline bool save_in_use_not_loaded(void *screen)
+{
+    uintptr_t current = save_in_use(screen);
+    return holds_grand_prix(current) && !grand_prix_loaded(entity_of_screen(screen));
 }
 
 inline uint64_t command(void *screen, void *command_data, void *data, void *more)
@@ -186,6 +200,15 @@ inline uint64_t command(void *screen, void *command_data, void *data, void *more
     bool blocked = now - g_deleted_at < kPressQuietMs;
     if (blocked || now - g_rebuilt_at < kPressQuietMs) {
         swofty::log("[grand-prix-saves] card press while deleting a save: ignored");
+        return 0;
+    }
+    // The save in use could not be loaded: going on would crash, and the game would store an empty game over the save.
+    if (save_in_use_not_loaded(screen)) {
+        swofty::log("[grand-prix-saves] card press: the save in use is not loaded, ignored (restart the game)");
+        return 0;
+    }
+    if (save && save != save_in_use(screen) && !in_memory(save)) {
+        swofty::log("[grand-prix-saves] card press: that save is not in memory, ignored (restart the game)");
         return 0;
     }
     if (save) {

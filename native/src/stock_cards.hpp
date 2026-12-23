@@ -42,12 +42,27 @@ inline uint64_t skip_save(void *screen, void *save)
     return g_original_skip(screen, save);
 }
 
+// The game's card fill, left out while no Grand Prix is loaded (it would crash): the card then stays without details.
+inline uint64_t fill_if_loaded(void *screen, void *save, uint64_t card)
+{
+    static bool logged = false;
+    if (!grand_prix_loaded(entity_of_screen(screen))) {
+        if (!logged) {
+            logged = true;
+            swofty::log("[grand-prix-saves] no Grand Prix is loaded: the cards are left without details");
+        }
+        return 0;
+    }
+    logged = false;
+    return g_original_fill(screen, save, card);
+}
+
 inline uint64_t fill_card(void *screen, void *save, uint64_t card)
 {
-    uint64_t result = g_original_fill(screen, save, card);
+    uint64_t result = fill_if_loaded(screen, save, card);
     if ((card & 0xff) == 0) {
         build_save_list(screen, grand_prix_saves(save_list_of_screen(screen)), reinterpret_cast<uintptr_t>(save),
-                        g_original_fill);
+                        fill_if_loaded);
     }
     return result;
 }
@@ -58,7 +73,7 @@ inline uint64_t clear_card(void *screen, uint64_t card, void *more_1, void *more
 {
     uint64_t result = g_original_clear(screen, card, more_1, more_2);
     if ((card & 0xff) == 0) {
-        build_save_list(screen, grand_prix_saves(save_list_of_screen(screen)), 0, g_original_fill);
+        build_save_list(screen, grand_prix_saves(save_list_of_screen(screen)), 0, fill_if_loaded);
     }
     return result;
 }

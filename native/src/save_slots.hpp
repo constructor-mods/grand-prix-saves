@@ -18,6 +18,9 @@ constexpr uintptr_t kCards = 0x328;
 constexpr uintptr_t kCardSize = 0x540;
 constexpr uintptr_t kCardSlotId = 0x8; // the save a card shows; the card's first byte is 0 when it has none
 
+// In the mode entity: the rules of the Grand Prix that is loaded (F1 2026, F1 2025, F2, ...). Empty while none is.
+constexpr uintptr_t kLoadedRules = 0x2b0;
+
 // The mode's save list.
 constexpr uintptr_t kModeObject = 0xf08;
 constexpr uintptr_t kModeChildren = 0x238;
@@ -35,6 +38,7 @@ constexpr uintptr_t kSlotDate = 0xc8;
 constexpr uintptr_t kSlotFlagsOne = 0xd0;
 constexpr uintptr_t kSlotFlagsTwo = 0xd2;
 constexpr uintptr_t kSlotTypeFlags = 0x171;
+constexpr uintptr_t kSlotData = 0x178; // the saved game itself, empty when it is not in memory
 
 inline bool is_save_list(uintptr_t object)
 {
@@ -70,24 +74,37 @@ inline uintptr_t find_save_list(uintptr_t entity)
 // A new Grand Prix is being set up: from "Create New" until the play menu is left (Back) or its Play cards show again.
 inline bool g_setting_up_new = false;
 
-// Every Grand Prix save list seen this game run (they live as long as the game).
-inline std::vector<uintptr_t> g_known_lists;
+// A save list and the mode entity it belongs to.
+struct KnownList {
+    uintptr_t list = 0;
+    uintptr_t entity = 0;
+};
 
-inline void remember_list(uintptr_t list)
+// Every Grand Prix save list seen this game run (they live as long as the game).
+inline std::vector<KnownList> g_known_lists;
+
+inline void remember_list(uintptr_t list, uintptr_t entity)
 {
     if (!list) {
         return;
     }
-    for (uintptr_t known : g_known_lists) {
-        if (known == list) {
+    for (const KnownList &known : g_known_lists) {
+        if (known.list == list) {
             return;
         }
     }
-    g_known_lists.push_back(list);
+    g_known_lists.push_back({list, entity});
 }
 
-// The save list of the Grand Prix screen, or 0.
-inline uintptr_t save_list_of_screen(void *screen)
+// Whether a Grand Prix is loaded in the mode. The game crashes when it fills a card while none is.
+inline bool grand_prix_loaded(uintptr_t entity)
+{
+    uintptr_t rules = 0;
+    return entity && swofty::mem::read(entity + kLoadedRules, rules) && rules;
+}
+
+// The mode entity of the Grand Prix screen, or 0.
+inline uintptr_t entity_of_screen(void *screen)
 {
     using FindMode = uintptr_t (*)(void *);
     uintptr_t vtable = 0;
@@ -96,8 +113,15 @@ inline uintptr_t save_list_of_screen(void *screen)
         !swofty::mem::read(vtable + 8 * uintptr_t(kFindModeSlot), find_mode) || !find_mode) {
         return 0;
     }
-    uintptr_t list = find_save_list(reinterpret_cast<FindMode>(find_mode)(screen));
-    remember_list(list);
+    return reinterpret_cast<FindMode>(find_mode)(screen);
+}
+
+// The save list of the Grand Prix screen, or 0.
+inline uintptr_t save_list_of_screen(void *screen)
+{
+    uintptr_t entity = entity_of_screen(screen);
+    uintptr_t list = find_save_list(entity);
+    remember_list(list, entity);
     return list;
 }
 
@@ -116,6 +140,13 @@ inline bool holds_grand_prix(uintptr_t save)
     uint8_t has_game = 0;
     return save && swofty::mem::read(save + kSlotTypeFlags, types) && swofty::mem::read(save + kSlotFlagsTwo, has_game) &&
            !(types & kHiddenTypes) && has_game;
+}
+
+// Whether a save's game is in memory. Putting a save without it in use loads nothing, and the game says all went well.
+inline bool in_memory(uintptr_t save)
+{
+    uintptr_t game = 0;
+    return swofty::mem::read(save + kSlotData, game) && game;
 }
 
 // Writes every save of the list to the log once per game run, with why it is or is not a Grand Prix card.
